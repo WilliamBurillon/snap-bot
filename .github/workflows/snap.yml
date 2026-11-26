@@ -1,0 +1,87 @@
+name: Send daily snap
+
+on:
+  schedule:
+    # GitHub cron is in UTC and can be delayed by several minutes under load.
+    # 17:00 UTC = 18:00 Paris in winter, 19:00 in summer.
+    - cron: "0 17 * * *"
+  workflow_dispatch:
+
+# Never run two bots on the same session at once.
+concurrency:
+  group: snapbot
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  snap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PROFILE_KEY: ${{ secrets.PROFILE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # The Chrome profile (Snapchat session) is kept between runs in the
+      # Actions cache, encrypted with PROFILE_KEY: the repo is public and the
+      # cache must not expose a usable session.
+      - name: Restore Snapchat session
+        uses: actions/cache/restore@v4
+        with:
+          path: profile.tar.gz.enc
+          key: chrome-profile-${{ github.run_id }}
+          restore-keys: chrome-profile-
+
+      - name: Decrypt session
+        run: |
+          test -n "$PROFILE_KEY" || { echo "PROFILE_KEY secret is missing"; exit 1; }
+          if [ -f profile.tar.gz.enc ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -pass env:PROFILE_KEY -in profile.tar.gz.enc \
+              | tar xzf - -C data
+            echo "Session restored"
+          else
+            echo "No saved session, the bot will log in"
+          fi
+          # The container runs as uid 1000 (user "node")
+          sudo chown -R 1000:1000 data
+
+      - name: Build image
+        run: docker build -t snapbot .
+
+      - name: Send snap
+        env:
+          USER_NAME: ${{ secrets.USER_NAME }}
+          USER_PASSWORD: ${{ secrets.USER_PASSWORD }}
+          SNAP_SHORTCUTS: ${{ vars.SNAP_SHORTCUTS }}
+          SNAP_CAPTION: ${{ vars.SNAP_CAPTION }}
+        run: |
+          docker run --rm --init --shm-size=1g \
+            -e USER_NAME -e USER_PASSWORD -e SNAP_SHORTCUTS -e SNAP_CAPTION \
+            -e TZ=Europe/Paris \
+            -v "$PWD/data:/app/data" \
+            snapbot
+
+      - name: Encrypt session
+        if: always()
+        run: |
+          sudo chown -R "$(id -u):$(id -g)" data
+          [ -d data/chrome-profile/Default ] || exit 0
+          tar czf - -C data \
+            --exclude='chrome-profile/Singleton*' \
+            --exclude='chrome-profile/DevToolsActivePort' \
+            --exclude='chrome-profile/Default/Cache' \
+            --exclude='chrome-profile/Default/Code Cache' \
+            --exclude='chrome-profile/Default/GPUCache' \
+            --exclude='chrome-profile/Default/Service Worker/CacheStorage' \
+            --exclude='chrome-profile/Default/Service Worker/ScriptCache' \
+            chrome-profile/Default 'chrome-profile/Local State' \
+            | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:PROFILE_KEY -out profile.tar.gz.enc
+
+      - name: Save Snapchat session
+        if: always() && hashFiles('profile.tar.gz.enc') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: profile.tar.gz.enc
+          key: chrome-profile-${{ github.run_id }}

@@ -62,4 +62,7 @@ async function sendSnap() {
   await bot.closeBrowser();
 }
 
-sendSnap();
+sendSnap().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

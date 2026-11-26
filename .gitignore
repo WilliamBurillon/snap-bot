@@ -5,3 +5,4 @@ data/*
 !data/.gitkeep
 *-cookies.json
 time-snap.mjpeg
+profile.tar.gz.enc
