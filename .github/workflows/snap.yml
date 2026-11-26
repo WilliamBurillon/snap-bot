@@ -14,6 +14,7 @@ concurrency:
 
 permissions:
   contents: read
+  packages: write # push/pull the bot image on ghcr.io
 
 jobs:
   snap:
@@ -47,8 +48,23 @@ jobs:
           # The container runs as uid 1000 (user "node")
           sudo chown -R 1000:1000 data
 
-      - name: Build image
-        run: docker build -t snapbot .
+      # The image is tagged with a hash of everything that goes into it: if
+      # none of these files changed, the existing image is pulled instead of
+      # being rebuilt.
+      - name: Get or build image
+        env:
+          INPUTS_HASH: ${{ hashFiles('Dockerfile', 'package.json', 'package-lock.json', '*.js') }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:${INPUTS_HASH:0:16}"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          if docker pull "$image"; then
+            echo "Image up to date, no rebuild"
+          else
+            docker build -t "$image" .
+            docker push "$image"
+          fi
+          docker tag "$image" snapbot
 
       - name: Send snap
         env:
