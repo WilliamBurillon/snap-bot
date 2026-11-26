@@ -1,0 +1,10 @@
+services:
+  snapbot:
+    build: .
+    env_file: .env
+    environment:
+      TZ: Europe/Paris # timezone of the time shown on the snap
+    init: true
+    shm_size: 1gb
+    volumes:
+      - ./data:/app/data

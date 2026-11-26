@@ -14,6 +14,11 @@ function delay(time) {
 
 const lastTestedVersion = "v13.38.0";
 
+// Username field of the login form (old and current Snapchat Web layouts)
+const usernameInputSelector =
+  '#ai_input, input[name="accountIdentifier"], input[autocomplete="username"]';
+const passwordInputSelector = '#password, input[type="password"]';
+
 export default class SnapBot {
   constructor() {
     this.page = null;
@@ -95,20 +100,12 @@ export default class SnapBot {
     }
     try {
       // Enter username
-      const defaultLoginBtn = await this.page.$("#ai_input");
-      const loginBtn = await this.page.$('input[name="accountIdentifier"]');
-
-      if (loginBtn) {
-        this.page.waitForNetworkIdle();
-        console.log("Entering username...");
-        await this.page.type('input[name="accountIdentifier"]', username, {
-          delay: 100,
-        });
-      }
-      if (defaultLoginBtn) {
-        console.log("Entering username...");
-        await this.page.type("#ai_input", username, { delay: 100 });
-      }
+      await this.page.waitForSelector(usernameInputSelector, {
+        visible: true,
+        timeout: 30000,
+      });
+      console.log("Entering username...");
+      await this.page.type(usernameInputSelector, username, { delay: 100 });
 
       await this.page.click("button[type='submit']");
     } catch (e) {
@@ -117,11 +114,11 @@ export default class SnapBot {
     try {
       //Enter Password
       console.log("Waiting for password field...");
-      await this.page.waitForSelector("#password", {
+      await this.page.waitForSelector(passwordInputSelector, {
         visible: true,
         timeout: 60000,
       });
-      await this.page.type("#password", password, { delay: 100 });
+      await this.page.type(passwordInputSelector, password, { delay: 100 });
       console.log("Password field filled.");
     } catch (e) {
       console.log("Password field loading error:", e);
@@ -146,13 +143,18 @@ export default class SnapBot {
   }
 
   async isLogged() {
-    const defaultLoginBtn = await this.page.$("#ai_input");
-    const loginBtn = await this.page.$('input[name="accountIdentifier"]');
-
-    if (defaultLoginBtn || loginBtn) {
+    // With a valid session, Snapchat redirects the homepage to /web. The login
+    // form can briefly render before that redirect, so the URL is the reliable
+    // signal.
+    try {
+      await this.page.waitForFunction(
+        () => location.pathname.startsWith("/web"),
+        { timeout: 15000 }
+      );
+      return true;
+    } catch {
       return false;
     }
-    return true;
   }
 
   async handlePopup() {

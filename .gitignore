@@ -1,3 +1,7 @@
 node_modules/
 .env
 screenshot.png
+data/*
+!data/.gitkeep
+*-cookies.json
+time-snap.mjpeg
