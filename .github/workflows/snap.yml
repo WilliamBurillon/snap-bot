@@ -1,10 +1,8 @@
 name: Send daily snap
 
 on:
-  schedule:
-    # GitHub cron is in UTC and can be delayed by several minutes under load.
-    # 17:00 UTC = 18:00 Paris in winter, 19:00 in summer.
-    - cron: "0 17 * * *"
+  # Triggered daily by cron-job.org through the GitHub API (GitHub's own
+  # schedule trigger can be delayed by hours), or by hand from the Actions tab.
   workflow_dispatch:
 
 # Never run two bots on the same session at once.
@@ -58,9 +56,11 @@ jobs:
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}:${INPUTS_HASH:0:16}"
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          if docker pull "$image"; then
-            echo "Image up to date, no rebuild"
+          if docker manifest inspect "$image" > /dev/null 2>&1; then
+            echo "Image $image already exists, no rebuild"
+            docker pull "$image"
           else
+            echo "Image $image not found, building it"
             docker build -t "$image" .
             docker push "$image"
           fi
